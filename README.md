@@ -1,3 +1,81 @@
+# Xbased-Retroachievements
+
+**A proof of concept for RetroAchievements support in [xbased](https://github.com/crazyriddler/xbased), the original Xbox emulator.**
+
+This fork adds achievements to xbased using [RetroAchievements](https://retroachievements.org)' own library, **rcheevos**, and the tools to make them. It's here to show that original Xbox achievements can work in xbased, and to have xbased ready if RetroAchievements one day opens the original Xbox, which they don't support yet. Hopefully that day comes.
+
+> This is an unofficial fork. It isn't made by, endorsed by or connected to RetroAchievements or the xbased project. Nothing is sent to RetroAchievements: achievements run from local files on your PC.
+
+### It works: Conker: Live & Reloaded
+
+*Conker: Live & Reloaded* is the test game, and it has several working achievements, each unlocking in real play:
+
+| Achievement | Unlocks when |
+|---|---|
+| **Gargoyle Smash** | you hit the gargoyle with the frying pan (and not in any other cutscene) |
+| **Chocolate Fix** | you eat a chocolate to get health back (not the refill after dying) |
+| **Lost Tail** | you lose a life (not when the tavern or chapter select loads your saved lives) |
+| **Engine Test** | after 5 seconds of play, a quick check that achievements are running |
+
+Every one was found with the memory tools below and checked against memory snapshots from several play sessions, cutscenes and the tavern included.
+
+<p align="center">
+  <img src="docs/retroachievements/09-unlock-popup.png" width="820" alt="An achievement unlocking over the game, with watched addresses in the corner">
+</p>
+
+### What this fork adds
+
+**Achievements**
+- RetroAchievements' **rcheevos** runtime (v12.5.0) checks each achievement every frame against the game's memory.
+- **Unlock pop-up** with a picture slot (a green X for now, ready for RetroAchievements-style 64x64 badges), the achievement's name, description and points, and its own unlock sound. It can sit in any corner of the screen.
+- **Achievements list** in the in-game menu: unlocked ones in colour, locked ones greyed out, with points.
+- **Settings > Achievements**: a placeholder for a RetroAchievements account login, **hardcore mode** (no loading states, cheats or fast forward), **encore mode**, notifications, pop-up position, unlock sound, a .jpg **screenshot on every unlock**, and RetroAchievements' leaderboard and rich presence settings, waiting for something to do.
+- **Built to RetroAchievements' formats**: the same trigger strings, their original Xbox memory addresses (physical RAM, their console 22), points and badges. Achievements can be saved in **RetroAchievements' own local file format** (their toolkit's), so what's made here can move to them.
+
+**Tools that make creating achievements easier**
+- **Memory search**, in the game's menu: start a search, play, then narrow it down by *changed*, *unchanged*, *increased*, *decreased* or *equal to a value*.
+- **Watched addresses**: up to 8 values shown live over the game while you play, so the right one is easy to spot.
+- **Address notes**: label an address ("Conker lives") and the label shows everywhere it appears.
+- **Make an achievement from an address**: pick when it unlocks (*goes down*, *goes up*, *becomes a value*, *changes*, *goes from one value to another*), type a name and description on the on-screen keyboard, and it's live at once, without writing a trigger by hand.
+- **Memory snapshots** (F9): save all of the game's memory at moments you can name, then work through them away from the game with `tools/snapscan.py`, which finds the addresses and the pointers to values that move between runs.
+
+**Also**
+- A **Title updates & DLC** page for each game: install them from a .zip, see what's installed and remove it.
+
+### Screenshots
+
+| | |
+|---|---|
+| <img src="docs/retroachievements/01-settings-achievements.png" alt="Settings, Achievements tab"> | <img src="docs/retroachievements/02-retroachievements-account.png" alt="RetroAchievements account placeholder"> |
+| Settings > Achievements | RetroAchievements account (placeholder) |
+| <img src="docs/retroachievements/03-achievements-list.png" alt="The achievements list, locked ones greyed"> | <img src="docs/retroachievements/04-memory-search.png" alt="Memory search"> |
+| The in-game achievements list | Memory search |
+| <img src="docs/retroachievements/05-address-actions.png" alt="What to do with an address"> | <img src="docs/retroachievements/07-new-achievement.png" alt="Making a new achievement"> |
+| An address found: watch it, note it, make an achievement | A new achievement, no trigger writing needed |
+| <img src="docs/retroachievements/06-on-screen-keyboard.png" alt="On-screen keyboard"> | <img src="docs/retroachievements/08-watched-addresses.png" alt="Watched addresses"> |
+| Naming it with the on-screen keyboard | Watched addresses |
+| <img src="docs/retroachievements/10-title-updates-dlc.png" alt="Title updates and DLC"> | |
+| Title updates & DLC | |
+
+### Trying it
+
+Achievements are off by default. In `xbased.ini`, beside `xbased.exe`:
+
+```
+achievements=1           # achievements run, and show in the menus
+achievements.testing=1   # the tools for making them
+```
+
+Windows builds come from this fork's GitHub Actions (the **Build Windows** workflow's artifacts). The full guide to the files, the trigger format and the tools is in [docs/achievements.md](docs/achievements.md).
+
+### If RetroAchievements opens the original Xbox
+
+What would remain: their hash for original Xbox games, logging in and sending unlocks through rcheevos' client, and their toolkit (RAIntegration) loaded with an emulator ID they give. The achievements, addresses, notes and badges made here would carry over as they are.
+
+---
+
+*Everything below is xbased's own README.*
+
 <p align="center">
   <img src="docs/media/banner.jpg" alt="xbased" width="820">
 </p>
@@ -166,7 +244,11 @@ xbased doesn't include any copyrighted Xbox software.
   under 60 (Settings › Video › Uncapped games' limit).
 - Downloaded content and title updates you copy into
   `hdd/Partition1/TDATA/<title id>/` are signed for xbased when the game
-  starts.
+  starts. A game's **Title updates & DLC** page installs them from a .zip, and
+  lists and removes those installed.
+- Achievements, run by RetroAchievements' rcheevos from local files, with an
+  unlock pop-up, a settings tab and tools for making them; off until
+  `achievements=1` in xbased.ini ([docs/achievements.md](docs/achievements.md)).
 - IPS patches shared online go in `mods/<TITLE ID>/`, and they show up in
   the game's menu ([MODS.md](mods/README.md)).
 

@@ -25,11 +25,13 @@
  * it (loadstate=, relaunch).
  */
 #include "native/app/app.h"
+#include "native/app/ui/cheevo_art.h"
 #include "native/app/ui/config.h"
 #include "native/app/ui/console_cfg.h"
 #include "native/app/ui/dash.h"
 #include "native/app/ui/i18n.h"
 #include "native/app/ui/input_map.h"
+#include "native/app/ui/sound.h"
 #include "native/app/ui/pointer.h"
 #include "native/app/ui/ui.h"
 #include "hw/xbox/hle/vk/swapchain.h"
@@ -53,6 +55,7 @@
 #include "native/core/cheats.h"
 #include "native/core/core.h"
 #include "native/core/mods.h"
+#include "native/core/cheevos.h"
 #include "native/core/vm.h"   /* nc_vm_reserve_early */
 #include "native/core/options.h"
 #include "native/dev/usb.h"
@@ -64,7 +67,9 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <ctype.h>
 #include <dirent.h>
+#include <math.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -544,6 +549,7 @@ static void *core_thread(void *arg)
 {
     nc_win_thread_name("vcpu");
     nc_win_thread_priority(1);
+    nc_cheevos_set_dirs(cfg_exe_dir(), g_data_dir);    /* achievements/ beside each */
     if (!nc_core_boot(&g_core, g_disc_fd)) {
         nc_log("xbased-app", "core: boot failed");
         if (!nc_hle_fatal()) {
@@ -830,6 +836,8 @@ static void save_state(int slot)
     }
 }
 
+static bool g_hardcore;     /* achievements' hardcore mode (cheevo_cfg) */
+
 /* A savestate still being written: its file, before it's read or the run
  * ends (exit_now) */
 static void saves_finish(void)
@@ -842,6 +850,10 @@ static void saves_finish(void)
 static void load_state(int slot)
 {
     saves_finish();
+    if (g_hardcore) {
+        notice(T(S_HARDCORE_BLOCKED), NULL);    /* as RetroAchievements' hardcore mode */
+        return;
+    }
     char path[MAX_PATH * 2], opt[MAX_PATH * 2 + 16];
     state_path(slot, path, sizeof(path));
     const char *err = nc_state_compat(path);
@@ -1237,6 +1249,137 @@ static void notice(const char *text, const char *after_file)
     g_notice_t0 = after_file ? 0 : ui_time();
 }
 
+/* ---- achievements over the game: the unlock pop-up and the watched addresses ---- */
+
+static int g_cheevo_corner = 3;     /* 0 top left, 1 top right, 2 bottom left, 3 bottom right */
+static bool g_cheevo_sound = true, g_watch_show = true;
+static bool g_cheevos_on, g_cheevos_test, g_cheevo_pop = true, g_cheevo_shot;
+static char g_shot_bmp[MAX_PATH + 160], g_shot_jpg[MAX_PATH + 160];  /* an unlock's screenshot, being made */
+static double g_shot_t0;
+static double g_pop_t0;             /* the pop-up shown since (0: none) */
+static unsigned g_pop_i;            /* its achievement */
+#define POP_LEN 5.2
+
+/* achievements\achievement screenshots\<game>-<achievement>-<date>.jpg: the
+ * window's next picture (a BMP, as the screenshot key's), made a JPG once written */
+static void cheevo_shot(const char *name)
+{
+    char dir[MAX_PATH + 48], safe[64];
+    snprintf(dir, sizeof(dir), "%sachievements", g_data_dir);
+    mkdir(dir, 0775);
+    snprintf(dir, sizeof(dir), "%sachievements/achievement screenshots", g_data_dir);
+    mkdir(dir, 0775);
+    size_t k = 0;
+    for (const char *c = name; *c && k + 1 < sizeof(safe); c++) {
+        safe[k++] = (isalnum((unsigned char)*c) || *c == '-') ? *c : '_';
+    }
+    safe[k] = 0;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    snprintf(g_shot_jpg, sizeof(g_shot_jpg), "%s/%s-%s-%04d%02d%02d-%02d%02d%02d.jpg", dir, g_key, safe, t.wYear,
+             t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    snprintf(g_shot_bmp, sizeof(g_shot_bmp), "%s.bmp", g_shot_jpg);
+    g_shot_t0 = ui_time();
+    hle_present_shot(g_shot_bmp);
+}
+
+static void cheevo_shot_poll(void)
+{
+    if (!g_shot_bmp[0]) {
+        return;
+    }
+    const int r = cheevo_bmp_to_jpg(g_shot_bmp, g_shot_jpg);
+    if (r != 0 || ui_time() - g_shot_t0 > 10) {
+        nc_log("xbased-cheevos", "unlock screenshot %s: %s", g_shot_jpg, r > 0 ? "saved" : "failed");
+        g_shot_bmp[0] = 0;
+    }
+}
+
+/* the next unlock's pop-up, when the last one has gone; its sound */
+static void cheevo_poll(void)
+{
+    if (g_pop_t0 > 0 && ui_time() - g_pop_t0 < POP_LEN) {
+        return;
+    }
+    g_pop_t0 = 0;
+    unsigned i;
+    if (nc_cheevos_take_unlock(&i)) {
+        g_pop_i = i;
+        g_pop_t0 = g_cheevo_pop ? ui_time() : 0;
+        if (g_cheevo_sound && g_cheevo_pop) {
+            snd_init();
+            snd_play(SND_CHEEVO);
+        }
+        if (g_cheevo_shot && !g_shot_bmp[0]) {
+            cheevo_shot(nc_cheevos_name(i));
+        }
+    }
+}
+
+static bool cheevo_pop_up(void)
+{
+    return g_pop_t0 > 0 && ui_time() - g_pop_t0 < POP_LEN;
+}
+
+/* RetroAchievements' memory reference, as the menu writes it */
+static void cheevo_ref(uint32_t a, unsigned size, char *out, size_t n)
+{
+    snprintf(out, n, size == 1 ? "0xH%08x" : size == 2 ? "0x %08x" : "0xX%08x", a);
+}
+
+static void draw_cheevo_pop(void)
+{
+    const float t = (float)(ui_time() - g_pop_t0);
+    const float in = t < 0.35f ? t / 0.35f : 1, out = t > POP_LEN - 0.5f ? (float)(POP_LEN - t) / 0.5f : 1;
+    const float e = 1 - (1 - in) * (1 - in) * (1 - in);    /* eased in */
+    const float pw = 470, ph = 104, m = 30, is = 80;
+    const bool right = g_cheevo_corner & 1, bottom = g_cheevo_corner & 2;
+    /* it slides in from its side of the screen */
+    float x = right ? ui_w() - m - pw : m;
+    const float y = bottom ? ui_h() - m - ph : m;
+    x += (right ? 1 : -1) * (1 - e) * (pw + m);
+    ui_set_alpha(out);
+    ui_round(x, y, pw, ph, ph / 2, (UiColor){0x08, 0x14, 0x05, 0xEC});
+    ui_round_outline(x, y, pw, ph, ph / 2, 2, ui_alpha(UI_GREEN, 0.85f));
+    ui_glow(x + 12 + is / 2, y + ph / 2, is * 0.62f, ui_alpha(UI_GREEN, 0.35f * (0.6f + 0.4f * sinf(t * 5))));
+    /* the achievement's picture: its badge, or the green X */
+    ui_image(cheevo_art(nc_cheevos_badge(g_pop_i)), x + 12, y + (ph - is) / 2, is, is, out);
+    const float tx = x + 12 + is + 16, tw = pw - (tx - x) - 36;
+    char head[160];
+    snprintf(head, sizeof(head), "%s  ·  %u", T(S_CHEEVO_HEADING), nc_cheevos_points(g_pop_i));
+    ui_text_fit(tx, y + 12, head, 17, UI_FONT_REGULAR, UI_GREEN, UI_ALIGN_LEFT, tw);
+    ui_text_fit(tx, y + 34, nc_cheevos_name(g_pop_i), 26, UI_FONT_BOLD, UI_WHITE, UI_ALIGN_LEFT, tw);
+    ui_text_fit(tx, y + 68, nc_cheevos_desc(g_pop_i), 16, UI_FONT_REGULAR, UI_GREY, UI_ALIGN_LEFT, tw);
+    ui_set_alpha(1);
+}
+
+static void draw_watches(void)
+{
+    const unsigned n = nc_watch_count();
+    const float lh = 24, w = 330, h = 14 + n * lh, m = 18;
+    /* the top corner the pop-up doesn't use */
+    const bool right = g_cheevo_corner == 0;
+    const float x = right ? ui_w() - m - w : m, y = m;
+    ui_round(x, y, w, h, 10, (UiColor){0x04, 0x0A, 0x03, 0xB8});
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t a, v = 0;
+        unsigned sz;
+        if (!nc_watch_get(i, &a, &sz)) {
+            continue;
+        }
+        char ref[32], val[24];
+        cheevo_ref(a, sz, ref, sizeof(ref));
+        const char *note = nc_note_get(a);
+        if (nc_cheevos_peek(a, sz, &v)) {
+            snprintf(val, sizeof(val), "%u", v);
+        } else {
+            snprintf(val, sizeof(val), "-");
+        }
+        ui_text_fit(x + 12, y + 8 + i * lh, note[0] ? note : ref, 17, UI_FONT_REGULAR, UI_GREY, UI_ALIGN_LEFT,
+                    w - 110);
+        ui_text(x + w - 12, y + 8 + i * lh, val, 17, UI_FONT_BOLD, UI_GREEN, UI_ALIGN_RIGHT);
+    }
+}
 static void presets_tick(void);
 
 /* Each refresh of the window's loop, before it: the overlay it needs, if
@@ -1257,6 +1400,18 @@ static void overlay_tick(void)
             snprintf(t, sizeof(t), T(S_STATE_SAVED), saved - 1);
         } else {
             snprintf(t, sizeof(t), "%s", T(S_STATE_NOT_NOW));
+        }
+        notice(t, NULL);
+    }
+    cheevo_poll();
+    cheevo_shot_poll();
+    const int snap = nc_snapshot_take_done();
+    if (snap) {
+        char t[120];
+        if (snap > 0) {
+            snprintf(t, sizeof(t), T(S_SNAP_TAKEN), snap);
+        } else {
+            snprintf(t, sizeof(t), "%s", T(S_SNAP_FAILED));
         }
         notice(t, NULL);
     }
@@ -1315,17 +1470,31 @@ static void overlay_tick(void)
             }
         }
     }
-    if (g_notice[0] && g_notice_t0 > 0 && now - g_notice_t0 < 2.4) {
-        const float t = (float)(now - g_notice_t0);
-        const float a = t < 0.15f ? t / 0.15f : t > 2.0f ? (2.4f - t) / 0.4f : 1.0f;
+    const bool show_notice = g_notice[0] && g_notice_t0 > 0 && now - g_notice_t0 < 2.4;
+    const bool show_pop = cheevo_pop_up(), show_watch = g_cheevos_test && g_watch_show && nc_watch_count() > 0;
+    if (show_notice || show_pop || show_watch) {
+        if (!show_notice && g_notice[0] && g_notice_t0 > 0) {
+            g_notice[0] = 0;
+        }
         ui_begin();
-        ui_set_alpha(a);
-        const float sz = 22, w = ui_text_width(g_notice, sz, UI_FONT_REGULAR) + 56;
-        const float x = (ui_w() - w) / 2, y = ui_h() - 96 + (1 - a) * 12;
-        ui_round(x, y, w, 46, 23, (UiColor){0x08, 0x16, 0x05, 0xE0});
-        ui_round_outline(x, y, w, 46, 23, 1.5f, ui_alpha(UI_GREEN, 0.7f));
-        ui_glow(x + 24, y + 23, 14, ui_alpha(UI_GREEN, 0.8f));
-        ui_text(x + 40, y + 10, g_notice, sz, UI_FONT_REGULAR, UI_WHITE, UI_ALIGN_LEFT);
+        if (show_watch) {
+            draw_watches();
+        }
+        if (show_pop) {
+            draw_cheevo_pop();
+        }
+        if (show_notice) {
+            const float t = (float)(now - g_notice_t0);
+            const float a = t < 0.15f ? t / 0.15f : t > 2.0f ? (2.4f - t) / 0.4f : 1.0f;
+            ui_set_alpha(a);
+            const float sz = 22, w = ui_text_width(g_notice, sz, UI_FONT_REGULAR) + 56;
+            const float x = (ui_w() - w) / 2, y = ui_h() - 96 + (1 - a) * 12;
+            ui_round(x, y, w, 46, 23, (UiColor){0x08, 0x16, 0x05, 0xE0});
+            ui_round_outline(x, y, w, 46, 23, 1.5f, ui_alpha(UI_GREEN, 0.7f));
+            ui_glow(x + 24, y + 23, 14, ui_alpha(UI_GREEN, 0.8f));
+            ui_text(x + 40, y + 10, g_notice, sz, UI_FONT_REGULAR, UI_WHITE, UI_ALIGN_LEFT);
+            ui_set_alpha(1);
+        }
         ui_overlay_submit(false);
         g_ov_up = true;
         return;
@@ -1443,6 +1612,24 @@ static void presets_tick(void)
 
 /* What applies at once of the settings (the picture's shape and filters,
  * the volume): the game's over the global ones. */
+/* The achievement settings (xbased.ini): at the start, before the game runs,
+ * and again each time the in-game menu closes. Read only after the menu
+ * opened, the game ran with testing (F9) and hardcore off until then. */
+static void cheevo_cfg(const Config *global)
+{
+    /* achievements: off unless xbased.ini says achievements=1; the tools for
+     * making them only with achievements.testing=1 */
+    g_cheevos_on = cfg_bool(global, "achievements", false);
+    g_cheevos_test = g_cheevos_on && cfg_bool(global, "achievements.testing", false);
+    g_hardcore = g_cheevos_on && cfg_bool(global, "cheevos.hardcore", false);
+    g_cheevo_pop = cfg_bool(global, "cheevos.notify", true);
+    g_cheevo_shot = cfg_bool(global, "cheevos.screenshot", false);
+    nc_cheevos_set_mode(g_cheevos_on, g_hardcore, cfg_bool(global, "cheevos.encore", false));
+    g_cheevo_corner = cfg_int(global, "cheevos.popup", 3) & 3;
+    g_cheevo_sound = cfg_bool(global, "cheevos.sound", true);
+    g_watch_show = cfg_bool(global, "cheevos.watch", true);
+}
+
 static void apply_cfg(const Config *global, const Config *game, bool sound)
 {
     const Config *pick[2] = {game, global};
@@ -1502,6 +1689,7 @@ static void apply_cfg(const Config *global, const Config *game, bool sound)
     nc_present_set_crop(crop_h, crop_v);
     presets_set(crt, sig);
     g_fx = cfg_bool(global, "ui.fx", true);
+    cheevo_cfg(global);
 }
 
 /* the menu's settings as they are being changed: the picture under it */
@@ -2031,10 +2219,18 @@ static void hotkey_do(SDL_Window *win, int h, bool down, int slot, bool *paused,
         load_state(slot);
         break;
     case IM_HK_TURBO:
+        if (g_hardcore) {
+            notice(T(S_HARDCORE_BLOCKED), NULL);    /* no fast forward in hardcore */
+            break;
+        }
         g_ff_hold = true;       /* while held */
         ff_apply();
         break;
     case IM_HK_TURBO_TOGGLE:
+        if (g_hardcore) {
+            notice(T(S_HARDCORE_BLOCKED), NULL);
+            break;
+        }
         g_ff_on = !g_ff_on && !g_online;
         nc_log("xbased-app", "fast forward %s", g_ff_on ? "on" : "off");
         ff_apply();
@@ -2047,6 +2243,17 @@ static void hotkey_do(SDL_Window *win, int h, bool down, int slot, bool *paused,
         break;
     case IM_HK_FPS:
         fps_toggle();
+        break;
+    case IM_HK_SNAP:
+        /* a memory snapshot: an achievement-making tool (achievements.testing=1) */
+        nc_log("xbased-cheevos", "snapshot key: achievements %s, testing %s", g_cheevos_on ? "on" : "off",
+               g_cheevos_test ? "on" : "off");
+        if (g_cheevos_test) {
+            notice(T(S_SNAP_TAKING), NULL);
+            nc_snapshot_request();
+        } else {
+            notice(T(S_SNAP_NEEDS_TESTING), NULL);
+        }
         break;
     default:
         break;
@@ -2540,6 +2747,7 @@ int main(int argc, char *argv[])
         Config global;
         cfg_load(&global, path);
         g_fx = cfg_bool(&global, "ui.fx", true);
+        cheevo_cfg(&global);    /* before the core starts: achievements on or off from the first frame */
         const char *hp = getenv("XBASED_HOLD");
         if (hp && hp[0] && ui_is_overlay()) {
             SDL_Surface *sf = SDL_LoadBMP(hp);

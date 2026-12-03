@@ -2,6 +2,7 @@
  * xbased native core — mods and cheats (mods.h).
  */
 #include "native/core/mods.h"
+#include "native/core/cheevos.h"
 
 #include "native/core/cheats.h"
 #include "native/core/memscan.h"
@@ -600,6 +601,15 @@ static bool mem_write(void *opaque, uint32_t va, const void *buf, unsigned n)
     return true;
 }
 
+static bool cheevo_read(uint32_t va, void *buf, unsigned n)
+{
+    return mem_read(NULL, va, buf, n);
+}
+
+NcVm *nc_mods_vm(void)
+{
+    return g_vm;
+}
 #ifdef XBASED_DEVCTL
 void (*nc_mods_vblank_hook)(void);
 
@@ -622,6 +632,7 @@ void nc_mods_bind(NcVm *vm, NcCpu *cpu, const HleXbeInfo *xbe)
             g_nexec++;
         }
     }
+    nc_cheevos_bind(xbe->title_id);
 }
 
 void nc_mods_poll(void)
@@ -640,8 +651,9 @@ void nc_mods_poll(void)
         nc_mods_vblank_hook();       /* the dev control's writes (win_devctl.c) */
     }
 #endif
-    if (!nc_cheat_count()) {
-        return;
+    nc_cheevos_frame(cheevo_read);      /* achievements (cheevos.c) */
+    if (!nc_cheat_count() || nc_cheevos_hardcore()) {
+        return;     /* none, or hardcore achievements (no cheats) */
     }
     static const NcCheatMem mem = {NULL, mem_read, mem_write};
     nc_cheats_run(&mem);

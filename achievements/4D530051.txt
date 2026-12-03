@@ -1,0 +1,32 @@
+# Conker: Live & Reloaded (4D530051). Addresses found from memory snapshots
+# (docs/achievements.md); each checked against every snapshot taken.
+#
+# Don't edit this file: an update of xbased replaces it. Put your own in
+# 4D530051.mine.txt beside it (the same [name] replaces one here).
+
+[Engine Test]
+desc: Play for 5 seconds (checks achievements work at all)
+points: 0
+# memory compared with itself: true every frame, so it unlocks after 300
+trigger: 0xH00000000=0xH00000000.300.
+
+[Gargoyle Smash]
+desc: Hit the gargoyle with the frying pan
+points: 10
+# 0x0076c0a5 (story progress) goes 7 -> 8 at the hit, but also in other cutscenes;
+# 0x0076c257 goes 0 -> 64 only at the hit. Both, whichever changes first.
+trigger: Sd0xH0076c0a5=7_0xH0076c0a5=8_0xH0076c257=64Sd0xH0076c257=0_0xH0076c257=64_0xH0076c0a5=8
+
+[Chocolate Fix]
+desc: Eat a chocolate to get health back
+points: 5
+# 0x018791f9: health (6 full). Up by exactly 1, from above 0, lives unchanged:
+# a chocolate, not the refill after dying.
+trigger: A:1_d0xH018791f9=0xH018791f9_d0xH018791f9>0_0xH018791f8=d0xH018791f8
+
+[Lost Tail]
+desc: Lose a life
+points: 5
+# 0x018791f8: lives. Down by exactly 1, with 0x018791fc unchanged: not the
+# tavern / chapter select loading saved lives over a chapter's.
+trigger: A:1_0xH018791f8=d0xH018791f8_0xH018791fc=d0xH018791fc

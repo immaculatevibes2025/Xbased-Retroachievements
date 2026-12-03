@@ -35,7 +35,8 @@ typedef struct In {
 enum Screen {
     SCR_MAIN, SCR_GAMES, SCR_GAME, SCR_GAME_SETTINGS, SCR_MODS, SCR_STATES, SCR_SETTINGS, SCR_CONTROLS,
     SCR_REMAP, SCR_MEMORY, SCR_MEMORY_TITLE, SCR_ONLINE, SCR_ABOUT, SCR_INGAME, SCR_INGAME_SLOTS, SCR_STICKS,
-    SCR_TRIGGERS, SCR_BROWSE, SCR_FIND, SCR_COVER, SCR_PADMAP, SCR_COUNT
+    SCR_TRIGGERS, SCR_BROWSE, SCR_FIND, SCR_COVER, SCR_PADMAP, SCR_CONTENT, SCR_CHEEVOS, SCR_MSEARCH, SCR_CHEEVO_NEW,
+    SCR_WATCH, SCR_TEXT, SCR_ADDR, SCR_RA_LOGIN, SCR_COUNT
 };
 
 typedef struct Dash {
@@ -120,6 +121,7 @@ void list_begin(List *l, float x, float y, float w, float h, float row_h);
 bool list_row(List *l, const char *label, const char *value, int *delta);
 /* a section's title over the rows after it, a row the selection steps over */
 void list_heading(List *l, const char *title);
+void list_row_dim(bool dim);  /* the next list_row_icon greyed: a locked achievement */
 bool list_row_icon(List *l, UiTex *icon, const char *label, const char *sub, const char *value, int *delta);
 void list_end(List *l);
 bool list_selected(const List *l);   /* the last row is the selected one */
@@ -177,6 +179,23 @@ void scr_online(void);
 void scr_game_settings(void);
 void scr_mods(void);
 void scr_states(void);
+void scr_content(void);   /* title updates and DLC (dash_content.c) */
+void scr_cheevos(void);    /* achievements (dash_cheevos.c) */
+void scr_msearch(void);
+void dash_cheevos_opened(void);
+void scr_cheevo_new(void);
+void scr_watch(void);
+void scr_text(void);
+void scr_addr(void);
+void scr_ra_login(void);
+/* achievements=1 in xbased.ini (else no Achievements anywhere), and
+ * achievements.testing=1 (the tools for making them) */
+bool dash_cheevos_on(void);
+bool dash_cheevos_testing(void);
+/* the settings' Achievements tab (dash_cheevos.c) */
+void dash_cheevos_settings_rows(List *l);
+/* xbased.ini given the achievement settings, off, where it hasn't them */
+void dash_cheevos_ini_defaults(void);
 /* The Games screen's search, filters, order and view (dash_find.c):
  * dash_find_list fills out with the games they let through, in order;
  * dash_find_group is a game's group in that order (the triggers jump

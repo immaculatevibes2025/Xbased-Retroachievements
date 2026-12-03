@@ -461,9 +461,13 @@ void scr_settings(void)
 {
     const float W = ui_w(), H = ui_h();
     draw_header(T(S_SETTINGS), NULL);
-    static const enum UiStr tabs[] = {S_VIDEO, S_AUDIO, S_SYSTEM, S_INTERFACE, S_CONTROLS, S_HOTKEYS};
+    static const enum UiStr tabs[] = {S_VIDEO, S_AUDIO, S_SYSTEM, S_INTERFACE, S_CONTROLS, S_HOTKEYS, S_CHEEVOS};
     D.editing_game = false;
-    tab_bar(tabs, 6);
+    const int ntabs = dash_cheevos_on() ? 7 : 6;    /* Achievements: achievements=1 in xbased.ini */
+    if (D.tab >= ntabs) {
+        D.tab = 0;
+    }
+    tab_bar(tabs, ntabs);
     List l;
     /* the rows end above the selected one's help (dash_help) */
     list_begin(&l, 74, 190, W - 148, dash_list_h(190, 58), 58);
@@ -745,6 +749,9 @@ void scr_settings(void)
          * the Xbox controller hasn't (no game means them), or Back with a
          * button for controllers without Guide */
         for (int h = 0; h < IM_HOTKEYS; h++) {
+            if (h == IM_HK_SNAP && !dash_cheevos_testing()) {
+                continue;   /* the memory snapshot: an achievement-making tool */
+            }
             char val[64];
             im_hotkey_name(&D.global, h, val, sizeof(val));
             if (list_row(&l, T(im_hotkey_label(h)), val, NULL)) {
@@ -763,7 +770,10 @@ void scr_settings(void)
         }
         for (int h = 0; h < IM_HOTKEYS; h++) {
             static const char *const k_names[IM_HOTKEYS] = {"menu", "save", "load", "turbo", "turbotoggle", "pause", "shot",
-                                                            "full", "fps"};
+                                                            "full", "fps", "snapshot"};
+            if (h == IM_HK_SNAP && !dash_cheevos_testing()) {
+                continue;   /* the memory snapshot: an achievement-making tool */
+            }
             char key[24], label[96];
             snprintf(key, sizeof(key), "hkpad.%s", k_names[h]);
             snprintf(label, sizeof(label), "%s  (%s)", T(im_hotkey_label(h)), T(S_HK_PAD));
@@ -793,6 +803,9 @@ void scr_settings(void)
                 cfg_set(&D.global, key, im_hkpad_value((cur + (delta > 0 ? 1 : n - 1)) % n));
             }
         }
+        break;
+    case 6:
+        dash_cheevos_settings_rows(&l);
         break;
     }
     list_end(&l);

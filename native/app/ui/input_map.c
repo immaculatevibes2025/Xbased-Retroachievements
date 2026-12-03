@@ -34,12 +34,12 @@ static const int k_pad_def[IM_INPUTS] = {
     AX(SDL_GAMEPAD_AXIS_LEFTX, 0), AX(SDL_GAMEPAD_AXIS_RIGHTY, 1), AX(SDL_GAMEPAD_AXIS_RIGHTY, 0),
     AX(SDL_GAMEPAD_AXIS_RIGHTX, 1), AX(SDL_GAMEPAD_AXIS_RIGHTX, 0), 0};
 static const char *const k_hk_name[IM_HOTKEYS] = {"menu", "save", "load", "turbo", "turbotoggle", "pause", "shot", "full",
-                                                  "fps"};
+                                                  "fps", "snapshot"};
 /* (the frame rate's none until set: a key of its own taken from no one) */
 static const SDL_Keycode k_hk_def[IM_HOTKEYS] = {SDLK_F1, SDLK_F5, SDLK_F8, SDLK_TAB, SDLK_F3, SDLK_F2, SDLK_F12, SDLK_F11,
-                                                 SDLK_UNKNOWN};
+                                                 SDLK_UNKNOWN, SDLK_F9};
 static const enum UiStr k_hk_label[IM_HOTKEYS] = {S_HK_MENU, S_HK_SAVE, S_HK_LOAD, S_HK_TURBO, S_HK_TURBO_TOGGLE,
-                                                  S_HK_PAUSE, S_HK_SHOT, S_HK_FULL, S_HK_FPS};
+                                                  S_HK_PAUSE, S_HK_SHOT, S_HK_FULL, S_HK_FPS, S_HK_SNAP};
 
 const char *im_input_label(int i)
 {
@@ -385,7 +385,7 @@ static const struct { const char *v, *label; int code; } k_hkp[] = {
 /* the menu keeps the Guide button's tap (it always opened it), a
  * screenshot the Share button's; the rest none until set */
 static const char *const k_hkp_def[IM_HOTKEYS] = {"guide", "none", "none", "none", "none", "none", "share", "none",
-                                                  "none"};
+                                                  "none", "none"};
 
 int im_hkpad_count(void)
 {

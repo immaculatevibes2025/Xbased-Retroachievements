@@ -1163,25 +1163,39 @@ static bool is_heading(const List *l, int i)
     return false;
 }
 
+static bool g_row_dim;     /* the next list_row_icon greyed (list_row_dim) */
+
+void list_row_dim(bool dim)
+{
+    g_row_dim = dim;
+}
+
 bool list_row_icon(List *l, UiTex *icon, const char *label, const char *sub, const char *value, int *delta)
 {
     float ry;
     bool sel;
     const int i = l->count;
+    const bool dim = g_row_dim;
+    g_row_dim = false;
     if (row_common(l, delta, &ry, &sel)) {
         const float is = l->row_h - 14;
-        ui_round(l->x + 6, ry + 7, is, is, 6, ui_alpha(UI_GREEN_DARK, 1));
+        /* greyed (a locked achievement's): its picture faded, its words dimmer, grey not green */
+        const UiColor dimmed = {0x6A, 0x6A, 0x6A, 0xFF};
+        ui_round(l->x + 6, ry + 7, is, is, 6, dim ? (UiColor){0x22, 0x22, 0x22, 0xFF} : ui_alpha(UI_GREEN_DARK, 1));
         if (icon) {
-            ui_image(icon, l->x + 8, ry + 9, is - 4, is - 4, 1);
+            ui_image(icon, l->x + 8, ry + 9, is - 4, is - 4, dim ? 0.28f : 1);
         }
         const float tx = l->x + is + 22;
         ui_text_fit(tx, ry + (sub ? l->row_h * 0.16f : (l->row_h - 26) / 2 - 2), label, 26,
-                    sel ? UI_FONT_BOLD : UI_FONT_REGULAR, sel ? UI_WHITE : UI_GREY, UI_ALIGN_LEFT, l->w - is - 200);
+                    sel ? UI_FONT_BOLD : UI_FONT_REGULAR, dim ? (sel ? UI_GREY : dimmed) : sel ? UI_WHITE : UI_GREY,
+                    UI_ALIGN_LEFT, l->w - is - 200);
         if (sub) {
-            ui_text_fit(tx, ry + l->row_h * 0.55f, sub, 18, UI_FONT_REGULAR, UI_GREY, UI_ALIGN_LEFT, l->w - is - 200);
+            ui_text_fit(tx, ry + l->row_h * 0.55f, sub, 18, UI_FONT_REGULAR, dim ? dimmed : UI_GREY, UI_ALIGN_LEFT,
+                        l->w - is - 200);
         }
         if (value) {
-            ui_text(l->x + l->w - 12, ry + (l->row_h - 22) / 2, value, 22, UI_FONT_REGULAR, UI_GREEN, UI_ALIGN_RIGHT);
+            ui_text(l->x + l->w - 12, ry + (l->row_h - 22) / 2, value, 22, UI_FONT_REGULAR, dim ? dimmed : UI_GREEN,
+                    UI_ALIGN_RIGHT);
         }
     }
     return row_chosen(l, i);
@@ -2817,6 +2831,10 @@ static void scr_game(void)
         D.sel[SCR_MODS] = 0;
         dash_push(SCR_MODS);
     }
+    if (list_row(&l, T(S_CONTENT), NULL, NULL)) {
+        D.sel[SCR_CONTENT] = 0;
+        dash_push(SCR_CONTENT);
+    }
     if (list_row(&l, T(S_GAME_CONTROLS), NULL, NULL)) {    /* this game's, apart from the global ones (#404) */
         D.editing_game = true;
         D.player = 0;
@@ -3135,6 +3153,7 @@ int dash_run(SDL_Window *win, const char *exe)
     char p[1200];
     snprintf(p, sizeof(p), "%s", cfg_global_path());
     cfg_load(&D.global, p);
+    dash_cheevos_ini_defaults();
     const bool up = cfg_migrate(&D.global), sh = cfg_shaders_migrate(&D.global);
     if (up || sh) {
         cfg_save(&D.global);
@@ -3284,6 +3303,9 @@ int dash_run(SDL_Window *win, const char *exe)
         case SCR_BROWSE: scr_browse(); break;
         case SCR_FIND: scr_find(); break;
         case SCR_COVER: scr_cover(); break;
+        case SCR_CONTENT: scr_content(); break;
+        case SCR_RA_LOGIN: scr_ra_login(); break;
+        case SCR_TEXT: scr_text(); break;
         default: break;
         }
         soundtracks_notice();
@@ -3409,6 +3431,10 @@ static void scr_ingame(void)
         states_forget();
         g_ig_thumbs_stale = true;
         dash_push(SCR_INGAME_SLOTS);
+    }
+    if (dash_cheevos_on() && list_row(&l, T(S_CHEEVOS), NULL, NULL)) {
+        D.sel[SCR_CHEEVOS] = 0;
+        dash_push(SCR_CHEEVOS);
     }
     if (list_row(&l, T(S_GAME_SETTINGS), NULL, NULL)) {
         D.editing_game = true;
@@ -3547,6 +3573,7 @@ int dash_ingame(SDL_Window *win, const char *key, const char *title, const char 
     D.stack[0] = SCR_INGAME;
     D.sel[SCR_INGAME] = 0;  /* on Resume each time, as a console's: no Quit by habit */
     im_resolve(&g_ig_map, &D.global, NULL);     /* its shortcut closes it too */
+    dash_cheevos_opened();
     g_auto_off = -1;
     /* the game's overlay (its presenter draws the menu over its picture),
      * or a renderer of this menu's own on the window */
@@ -3640,6 +3667,13 @@ int dash_ingame(SDL_Window *win, const char *key, const char *title, const char 
         switch (dash_top()) {
         case SCR_INGAME: scr_ingame(); break;
         case SCR_INGAME_SLOTS: scr_ingame_slots(); break;
+        case SCR_CHEEVOS: scr_cheevos(); break;
+        case SCR_MSEARCH: scr_msearch(); break;
+        case SCR_CHEEVO_NEW: scr_cheevo_new(); break;
+        case SCR_WATCH: scr_watch(); break;
+        case SCR_TEXT: scr_text(); break;
+        case SCR_ADDR: scr_addr(); break;
+        case SCR_RA_LOGIN: scr_ra_login(); break;
         case SCR_GAME_SETTINGS: scr_game_settings(); break;
         case SCR_CONTROLS: scr_controls(); break;
         case SCR_PADMAP: scr_padmap(); break;
@@ -3649,6 +3683,7 @@ int dash_ingame(SDL_Window *win, const char *key, const char *title, const char 
         case SCR_SETTINGS: scr_settings(); break;
         default: dash_pop(); break;
         }
+        draw_toast();
         if (D.ask) {
             if (asked) {
                 D.in = saved;

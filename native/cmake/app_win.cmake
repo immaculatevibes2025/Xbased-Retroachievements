@@ -28,6 +28,9 @@ set(NC_APP_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/dash_pad.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/cheat_text.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/dash_memory.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/dash_content.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/dash_cheevos.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/cheevo_art.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/dash_browse.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/dash_find.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/dash_cover.c"
@@ -72,6 +75,7 @@ add_custom_command(TARGET xbased POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${NC_REPO}/shaders" "$<TARGET_FILE_DIR:xbased>/shaders"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${NC_REPO}/mods" "$<TARGET_FILE_DIR:xbased>/mods"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${NC_REPO}/cheats" "$<TARGET_FILE_DIR:xbased>/cheats"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${NC_REPO}/achievements" "$<TARGET_FILE_DIR:xbased>/achievements"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/fonts" "$<TARGET_FILE_DIR:xbased>/fonts")
 # librashader beside it (the shader presets, hw/xbox/hle/vk/slang.c, load it
 # at run time), when tools/fetch_deps.sh got it
