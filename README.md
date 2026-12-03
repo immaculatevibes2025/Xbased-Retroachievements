@@ -12,9 +12,9 @@ This fork adds achievements to xbased using [RetroAchievements](https://retroach
 
 | Achievement | Unlocks when |
 |---|---|
-| **Gargoyle Smash** | you hit the gargoyle with the frying pan (and not in any other cutscene) |
-| **Chocolate Fix** | you eat a chocolate to get health back (not the refill after dying) |
-| **Lost Tail** | you lose a life (not when the tavern or chapter select loads your saved lives) |
+| **Gargoyle Smash** | you hit the gargoyle with the frying pan |
+| **Chocolate Fix** | you eat a chocolate to get health back |
+| **Lost Tail** | you lose a life |
 | **Engine Test** | after 5 seconds of play, a quick check that achievements are running |
 
 Every one was found with the memory tools below and checked against memory snapshots from several play sessions, cutscenes and the tavern included.
